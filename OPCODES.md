@@ -148,9 +148,8 @@ bh  blake3           - Pop data; push 32-byte BLAKE3 hash *
 ```
 
 ## Time
-```
-tm  timestamp        - Push the time the host set (S44)
-```
+
+No opcode. `tm` was a UNIX timestamp and was removed on 2026-12-08 with nothing in its place: the two letters are unassigned, the VM rejects them as an invalid opcode, and no other opcode moved.
 
 ## Viewport State
 ```

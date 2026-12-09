@@ -248,7 +248,6 @@ defined only: {rc} recip, {ab} abs, {sq} sqrt, {pw} pow, {mn} min, {mx} max, {cm
 {ox} {oy}     - Push pointer X, Y (RU)
 {cw} {ch}     - Push canvas width, height (RU)
 {ar}          - Push aspect ratio (width / height)
-{tm}          - Push the time the host set
 {bt}          - Button (pop: id, colour, label, size c44, pos c44, font; push clicked)
 {ti}          - Text input (pop: id, colour, placeholder, size c44, pos c44, font; push text)
 {ac}          - Action (pop: url, condition; queue the url for the host if the condition is not zero)
@@ -333,7 +332,7 @@ ru_multiplier       // User zoom (default 1, range 0.125-8)
              ↓
             +Y
 
-1 RU from center reaches edge of smaller dimension
+On a square canvas 1 RU is the side: half an RU from center reaches an edge
 ```
 
 **Examples:**
@@ -503,7 +502,7 @@ toka/
 toka = "0.0.2"
 ```
 
-Toka builds on [vsf](https://github.com/nickspiker/vsf) (serialization), [spirix](https://github.com/nickspiker/spirix) (arithmetic) and, under the `runtime` feature, [fluor](https://github.com/nickspiker/fluor) (drawing and text) and fontdue-spirix (fonts). A checkout builds against sibling checkouts of them (`../vsf`, `../spirix`, `../fluor`, `../fontdue-spirix`).
+Toka builds on [vsf](https://github.com/nickspiker/vsf) (serialization), [spirix](https://github.com/nickspiker/spirix) (arithmetic), [ihi](https://github.com/nickspiker/ihi) (handles) and, under the `runtime` feature, [fluor](https://github.com/nickspiker/fluor) (drawing and text) and fontdue-spirix (fonts). A checkout builds against sibling checkouts of them (`../vsf`, `../spirix`, `../ihi`, `../fluor`, `../fontdue-spirix`).
 
 **Features:**
 - `runtime` (default) - the VM, the renderer and the canvas. Without it the crate is the builder, the opcodes and the capsule format alone:

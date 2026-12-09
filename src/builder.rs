@@ -220,6 +220,7 @@ fn emit_op(bytecode: &mut Vec<u8>, a: u8, b: u8) {
 ///
 /// # Example: header-only border (line under header row)
 /// ```rust
+/// use toka::builder::GridMaskBuilder;
 /// let mask = GridMaskBuilder::new(3, 5) // 3 rows, 5 columns
 ///     .h_row(1, true)   // horizontal line under header (row gap 1)
 ///     .build();
@@ -1438,13 +1439,6 @@ impl Program {
     }
 
     // ==================== CONTEXT VARIABLES (Reactive) ====================
-
-    /// Push current time (Unix timestamp in seconds as S44)
-    /// VSF: {tm}
-    pub fn tm(mut self) -> Self {
-        emit_op(&mut self.bytecode, b't', b'm');
-        self
-    }
 
     /// Push mouse/pointer X position (in RU)
     /// VSF: {ox}

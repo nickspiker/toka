@@ -94,7 +94,6 @@ Methods marked * emit an opcode the VM does not execute yet (it answers "Opcode 
 - `.ox()`, `.oy()` - pointer position (RU)
 - `.cw()`, `.ch()` - canvas width, height (RU)
 - `.ar()` - aspect ratio
-- `.tm()` - the time the host set
 
 ### Widgets
 - `.bt()`, `.draw_button(...)`, `.draw_action_button(...)` - button

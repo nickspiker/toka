@@ -695,9 +695,16 @@ mod render_tests {
         let rgba = c.to_rgba_bytes();
         let (_, _, b) = px(&rgba, 128, 64, 64);
         assert!(b >= 254, "earlier blue rect stays in front, got b={b}");
-        // span = 64 px/RU: red 0.5 RU → x∈[48,80); blue 0.3 RU → x∈[54.4,73.6). x=50 is red-only.
-        let (r_edge, _, _) = px(&rgba, 128, 50, 64);
+        // span = 2wh/(w+h) = 128 px/RU: red 0.5 RU → x∈[32,96); blue 0.3 RU → x∈[44.8,83.2). x=38 is red-only.
+        let (r_edge, _, _) = px(&rgba, 128, 38, 64);
         assert!(r_edge >= 254, "later red shows where blue doesn't cover, got r={r_edge}");
+    }
+
+    /// Span is the harmonic mean 2wh/(w+h): the side on a square canvas, and 150 on 300 by 100 (2·300·100/400).
+    #[test]
+    fn span_is_harmonic_mean() {
+        assert_eq!(Canvas::new_fast(128, 128).span(), ScalarF4E4::from(128usize));
+        assert_eq!(Canvas::new_fast(300, 100).span(), ScalarF4E4::from(150usize));
     }
 
     /// A circle inks its centre; corners stay backdrop.

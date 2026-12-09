@@ -14,7 +14,6 @@
 use spirix::{CircleF4E4, ScalarF4E4};
 use toka::builder::{filled_box, Program};
 use toka::capsule::CapsuleBuilder;
-use vsf::handle;
 use vsf::types::VsfType;
 
 const FONT: &[u8] = include_bytes!("/usr/share/fonts/adwaita-mono-fonts/AdwaitaMono-Regular.ttf");
@@ -178,7 +177,8 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     let bytecode = p.build();
 
     let handle_name = "text test";
-    let (public_id, filename) = handle::resolve_handle(handle_name);
+    let public_id = ihi::handle_to_proof(handle_name);
+    let filename = ihi::proof_to_filename(&public_id);
     let provenance_bytes: [u8; 32] = *public_id.as_bytes();
 
     let capsule = CapsuleBuilder::new(bytecode)

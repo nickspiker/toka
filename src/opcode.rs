@@ -354,11 +354,6 @@ pub enum Opcode {
     /// VSF: {bh}
     blake3,
 
-    // ==================== TIME ====================
-    /// Push current Unix timestamp (S44 seconds)
-    /// VSF: {tm}
-    timestamp,
-
     // ==================== VIEWPORT STATE ====================
     /// Push scroll offset X (in RU)
     /// VSF: {sx}
@@ -551,9 +546,6 @@ impl Opcode {
             // Cryptography
             0x6268 => Some(Self::blake3), // bh
 
-            // Time
-            0x746d => Some(Self::timestamp), // tm
-
             // Viewport state
             0x7378 => Some(Self::scroll_x), // sx
             0x7379 => Some(Self::scroll_y), // sy
@@ -690,7 +682,6 @@ impl Opcode {
             Self::random_gauss => *b"rg",
             Self::random_range => *b"rr",
             Self::blake3 => *b"bh",
-            Self::timestamp => *b"tm",
             Self::scroll_x => *b"sx",
             Self::scroll_y => *b"sy",
             Self::mouse_x => *b"ox",

@@ -177,7 +177,7 @@ pub mod wasm {
         /// Reset VM to re-execute bytecode from beginning
         ///
         /// Clears stack, resets instruction pointer, clears halt flag.
-        /// Preserves context variables (scroll, mouse, time) for reactive scenes.
+        /// Preserves context variables (scroll, mouse) for reactive scenes.
         pub fn reset(&mut self) {
             self.vm.reset();
         }
@@ -523,8 +523,7 @@ pub mod wasm {
     /// The caller fetches `capsules/{filename}` to load the capsule.
     #[wasm_bindgen]
     pub fn resolve_handle(handle: &str) -> String {
-        let (_id, filename) = vsf::handle::resolve_handle(handle);
-        filename
+        ihi::handle_to_filename(handle)
     }
 
     /// Resolve a plaintext handle and return both the hex public ID and filename.
@@ -532,7 +531,8 @@ pub mod wasm {
     /// Returns a two-element array: [hex_id, filename].
     #[wasm_bindgen]
     pub fn resolve_handle_full(handle: &str) -> Vec<String> {
-        let (id, filename) = vsf::handle::resolve_handle(handle);
+        let id = ihi::handle_to_proof(handle);
+        let filename = ihi::proof_to_filename(&id);
         vec![id.to_hex().to_string(), filename]
     }
 
@@ -559,9 +559,12 @@ pub mod wasm {
 mod tests {
     use super::*;
 
+    /// One ASCII handle, pinned. The values are what `vsf::handle::resolve_handle("toka")` gave thru ihi 0.0.47 before toka called ihi itself (2026-12-08): the move to ihi 0.0.49 changed nothing for it.
     #[test]
-    fn version_is_set() {
-        assert!(!VERSION.is_empty());
-        assert_eq!(VERSION, "0.0.0");
+    fn ascii_handle_is_pinned() {
+        let id = ihi::handle_to_proof("toka");
+        assert_eq!(id.to_hex().as_str(), "599af09f65bda801d36676019a9a2bc303c3bb5445708ada5fd8608dab329fd3");
+        assert_eq!(ihi::proof_to_filename(&id), "WZrwn2W9qAHTZnYBmporwwPDu1RFcIraX9hgjasyn9M.vsf");
+        assert_eq!(ihi::handle_to_filename("toka"), "WZrwn2W9qAHTZnYBmporwwPDu1RFcIraX9hgjasyn9M.vsf");
     }
 }

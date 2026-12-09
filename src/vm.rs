@@ -307,9 +307,6 @@ pub struct VM {
     /// Mouse/pointer Y position in RU (resolution-independent)
     mouse_y: ScalarF4E4,
 
-    /// Current time in seconds (Unix timestamp as ScalarF4E4)
-    time: ScalarF4E4,
-
     // ── Interactive widget state (persists across reset) ──
     /// Input event queue from host — consumed during execution, cleared after
     events: Vec<InputEvent>,
@@ -414,7 +411,6 @@ impl VM {
             scroll_y: ScalarF4E4::ZERO,
             mouse_x: ScalarF4E4::ZERO,
             mouse_y: ScalarF4E4::ZERO,
-            time: ScalarF4E4::ZERO,
             events: Vec::new(),
             hit_regions: Vec::new(),
             text_inputs: HashMap::new(),
@@ -502,7 +498,7 @@ impl VM {
     /// Reset VM state to re-execute bytecode from the beginning
     ///
     /// Clears stack, resets instruction pointer, and clears halt flag.
-    /// Preserves context variables (scroll, mouse, time) for reactive re-execution.
+    /// Preserves context variables (scroll, mouse) for reactive re-execution.
     /// Preserves widget state (text inputs, focus) and events for interactive continuity.
     pub fn reset(&mut self) {
         self.ip = 0;
@@ -2133,11 +2129,6 @@ impl VM {
                 }
             }
 
-            Opcode::timestamp => {
-                // Push current time (Unix timestamp in seconds)
-                self.stack.push(VsfType::s44(self.time));
-            }
-
             Opcode::debug_print => {
                 // Pop value and log it for debugging
                 let value = self.pop()?;
@@ -3403,16 +3394,6 @@ impl VM {
         self.mouse_y
     }
 
-    /// Set current time (Unix timestamp in seconds)
-    pub fn set_time(&mut self, time: ScalarF4E4) {
-        self.time = time;
-    }
-
-    /// Get current time (Unix timestamp in seconds)
-    pub fn time(&self) -> ScalarF4E4 {
-        self.time
-    }
-
     /// Get and clear execution trace
     pub fn take_trace(&mut self) -> Vec<String> {
         std::mem::take(&mut self.trace)
@@ -3771,7 +3752,7 @@ mod tests {
 
     #[test]
     fn test_comparison() {
-        // Test 2 < 3 = true
+        // 2 < 3: a comparison pushes a u0, the type {ji} pops as its condition.
         use crate::builder::Program;
 
         let bytecode = Program::new().ps_s44(2).ps_s44(3).lo().hl().build();
@@ -3779,8 +3760,8 @@ mod tests {
         let mut vm = VM::new(bytecode);
         vm.run().unwrap();
         match vm.peek().unwrap() {
-            VsfType::s44(s) => assert_eq!(*s, ScalarF4E4::ONE),
-            _ => panic!("Expected s44"),
+            VsfType::u0(b) => assert!(*b),
+            other => panic!("a comparison pushes a u0, got {:?}", other),
         }
     }
 }

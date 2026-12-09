@@ -8,6 +8,8 @@ repository = "https://github.com/nickspiker/toka"
 license = "MIT OR Apache-2.0"
 keywords = ["vm", "capability", "spirix", "vsf", "bytecode"]
 categories = ["wasm", "cryptography"]
+# Left out of the package: a built test binary and its two loose sources (none of them a cargo target), the FPGA sources, and the portal copy of the README, which is an older one.
+exclude = ["/test_capsule_load", "/test_capsule_load.rs", "/test_scalar.rs", "/fpga/", "/www/README.md"]
 
 [lib]
 crate-type = ["cdylib", "rlib"]
@@ -21,7 +23,9 @@ path = "src/main.rs"
 spirix = { version = "0.1.1", path = "../spirix" }
 fontdue = { package = "fontdue-spirix", version = "0.9.3-spirix.2", path = "../fontdue-spirix", default-features = false, optional = true }
 blake3 = "1"
-vsf = { version = "0.11", path = "../vsf", default-features = false, features = ["spirix", "crypto", "inspect", "handle"] }
+vsf = { version = "0.11", path = "../vsf", default-features = false, features = ["spirix", "crypto", "inspect"] }
+# Handles go thru ihi itself (handle_to_proof, proof_to_filename), the one implementation. The `handle` feature of vsf pulls ihi 0.0.47 and its older text table.
+ihi = { version = "0.0.49", path = "../ihi", default-features = false, features = ["handle"] }
 bytemuck = "1.14"
 
 # getrandom with WASM support - Both 0.2 (js) and 0.3 (wasm_js) are used by dependencies
@@ -39,10 +43,10 @@ features = ["wasm_js"]
 # fluor renders headless here (paint + text + canvas — no host, no icon/rav1d). rayon only off-wasm:
 # wasm32-unknown-unknown has no threads, and fluor's row loops fall back to sequential without it.
 [target.'cfg(not(target_arch = "wasm32"))'.dependencies]
-fluor = { version = "0.0.7", path = "../fluor", optional = true, default-features = false, features = ["std", "text", "simd", "rayon"] }
+fluor = { version = "0.0.8", path = "../fluor", optional = true, default-features = false, features = ["std", "text", "simd", "rayon"] }
 
 [target.'cfg(target_arch = "wasm32")'.dependencies]
-fluor = { version = "0.0.7", path = "../fluor", optional = true, default-features = false, features = ["std", "text", "simd"] }
+fluor = { version = "0.0.8", path = "../fluor", optional = true, default-features = false, features = ["std", "text", "simd"] }
 wasm-bindgen = "0.2"
 web-sys = { version = "0.3", features = ["CanvasRenderingContext2d", "HtmlCanvasElement", "ImageData", "console"] }
 console_error_panic_hook = { version = "0.1", optional = true }

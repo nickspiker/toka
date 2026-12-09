@@ -3,7 +3,7 @@
 //!
 //! RU (Relative Units): Resolution-independent coordinate system
 //! - span = 2wh/(w+h) - harmonic mean, base unit for all measurements
-//! - 1 RU from center reaches edge of smaller dimension
+//! - On a square canvas 1 RU is the side, so half an RU from the center reaches an edge
 //! - `ru` multiplier: user-adjustable zoom (scales all GUI without layout changes)
 //! - Same bytecode renders correctly at any resolution
 //!
@@ -33,7 +33,8 @@ impl RuCoords {
         Self {
             width,
             height,
-            span: ScalarF4E4::from(width * height) / (width + height),
+            // The harmonic mean of width and height, 2wh/(w+h): the same span as fluor and the README.
+            span: ScalarF4E4::from((width * height) << 1) / (width + height),
             ru: ScalarF4E4::ONE,
             half_dims: CircleF4E4::from((width, height)) >> 1,
             scroll_y: ScalarF4E4::ZERO,
