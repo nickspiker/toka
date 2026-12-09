@@ -4,7 +4,7 @@
   <h3>Capability-Bounded Stack VM for Secure Distributed Computing</h3>
 </div>
 
-**Status:** v0.0.0 - WASM Portal Working (18/19 tests passing)
+**Status:** v0.0.2 - WASM Portal Working
 
 ## Overview
 
@@ -20,15 +20,18 @@ Toka is a stack-based virtual machine designed for executing signed, capability-
 - **Handle-Only Memory** - No pointers, no buffer overflows
 - **RU Graphics** - Resolution-independent Relative Units (harmonic mean scaling)
 
-**Currently Working (v0.0.0):**
-- ✅ Core VM with stack operations, arithmetic, logic
-- ✅ VSF bytecode parsing and execution
-- ✅ BLAKE3 content-addressed function calls
-- ✅ Canvas rendering with RU coordinates
-- ✅ ARGB colour system (Spirix F4E4 RGBA internally)
+**Currently Working (v0.0.2):**
+- ✅ Core VM with stack operations, locals, arithmetic, comparison, bitwise logic
+- ✅ VSF bytecode parsing and execution (the stack holds VSF values as they are)
+- ✅ BLAKE3 content-addressed function calls and jumps
+- ✅ Capsules: build, load, verify (ed25519 signature when signed, BLAKE3 `hb` when not)
+- ✅ Scene graph rendering of VSF `ro*` objects (`ron` nodes, `rob` boxes, `roe` ellipses) with RU coordinates
+- ✅ Text, lines, tables, images, buttons and text inputs
+- ✅ Drawing thru the [fluor](https://github.com/nickspiker/fluor) compositor, front to back
 - ✅ WASM portal in Chrome (localhost:8000)
 - ✅ Panic hook and debug logging
-- ✅ 18/19 tests passing
+
+**Design, not built yet:** the capability system (the handle opcodes are defined, the VM does not execute them, and `toka::capability` is an empty module), the native GPU path, and the opcodes marked as defined only under [Instruction Set](#instruction-set).
 
 ## Architecture
 
@@ -69,27 +72,23 @@ VSF File:
   y3◖5◗ Backward compat
   eu◖timestamp◗ Created
   hp3◖31◗ BLAKE3 hash ◖32 bytes◗
-  ge◖signature◗ Ed25519 signature
+  ge◖signature◗ Ed25519 signature (when signed; an unsigned capsule carries the hb rolling hash)
   n3◖sections◗ Section count
 >
 
-[bytecode
-  (main:{ps}s44◖0.5◗{ps}s44◖0.3◗{fc}{ht})
-  (render:{cc}u5◖0xFFFFFFFF◗{fr}{ht})
-]
-
-[metadata
-  (name:l◖"MyApp"◗)
-  (version:z◖1◗)
+[toka
+  (main:{ps}s44◖2◗{ps}s44◖3◗{ad}{hl})
 ]
 ```
 
+`CapsuleBuilder` writes one section, `toka`, with one field, `main`, holding the opcodes and their values. `Capsule::load` reads it back and `Capsule::verify` checks the signature of a signed capsule or the `hb` hash of an unsigned one.
+
 **Security Model:**
 1. Bytecode content-addressed by BLAKE3 hash
-2. ed25519 signature proves authorship
-3. Capabilities declared explicitly
+2. ed25519 signature proves authorship (when the capsule is signed)
+3. Capabilities declared explicitly (design, not built yet)
 4. Verification happens once on load
-5. Execution cannot escape capability bounds
+5. Execution cannot escape capability bounds (design, not built yet)
 
 ### Content-Addressed Control Flow
 
@@ -105,13 +104,14 @@ Functions are identified by BLAKE3 hash of their bytecode, enabling:
 **Hash-Based Jumps:**
 ```rust
 // VM maintains function_map: HashMap<[u8; 32], usize>
-// Call by hash (32-byte BLAKE3):
-{cn}hp3{31}{hash_bytes}  // Call function at hash address
+// The host names a function's entry point by its hash:
+vm.register_function(hash, ip);
 
-// Example: calling shared math library
-let sin_hash = blake3("fn sin(x) { ... }");
-vm.call(sin_hash);  // Works if any loaded capsule contains it
+// Call by hash: push the 32-byte BLAKE3 hash (hb), then call
+{ps}hb3{31}{hash_bytes}{cn}  // Call function at hash address
 ```
+
+`{jm}` and `{ji}` take their target the same way: a hash on the stack. `{ji}` pops the target, then a `u0` condition, which is what the comparison opcodes push.
 
 **Benefits:**
 - **No duplication overhead** - common functions shared automatically
@@ -136,10 +136,11 @@ Toka supports these stack value types:
 | `s53` | Spirix F5E3 (extended precision) | 40-bit | ±2^±128, 4B fraction values |
 | `u3-u7` | Unsigned integers | 8-256 bit | 0 to 2^(2^N)-1 |
 | `i3-i7` | Signed integers | 8-256 bit | -2^(2^N-1) to 2^(2^N-1)-1 |
-| `l` | ASCII label/string | Variable | Metadata, names |
+| `a` | ASCII string | Variable | Metadata, names |
 | `x` | Huffman text (Unicode) | Variable | Compressed strings |
-| `Color` | RGBA colour | 32-bit | 0xRRGGBBAA |
-| `Bool` | Boolean | 1 bit | true/false |
+| `rc*`, `ra`, `rt`, `rh`, `rw` | VSF colour | Variable | Named colours, colours with alpha |
+| `ro*` | VSF renderable object | Variable | `ron` node, `rob` box, `roe` ellipse |
+| `u0` | Boolean | 1 bit | true/false |
 | `Handle` | Capability reference | 64-bit | Opaque ID |
 
 **No IEEE-754 floats.** Spirix provides deterministic, platform-independent arithmetic without IEEE edge cases (±0, NaN fingerprinting, denormal branches).
@@ -185,21 +186,23 @@ Math that works like math (a × b = 0 iff a = 0 or b = 0)
 Example:
 {ps}s44◖0.5◗      → Push S44 scalar (0.5)
 {ad}              → Add top two stack values
-{ht}              → Halt execution
+{hl}              → Halt execution
 ```
 
 ### Instruction Categories
 
-**Stack Manipulation (6 ops)**
+Every opcode below is defined in `src/opcode.rs`, and most have a builder method of the same two letters (see [BUILDER.md](BUILDER.md)). The VM executes the ones listed first in each group; the ones after "defined only" parse, and the VM answers them with "Opcode not yet implemented".
+
+**Stack Manipulation**
 ```
-{ps} value    - Push constant to stack
-{po}          - Pop (discard top)
-{du}          - Duplicate top value
+{ps} value    - Push the VSF value that follows
+{pp}          - Pop (discard top)
+{dp}          - Duplicate top value
 {sw}          - Swap top two values
-{rt}          - Rotate top three (a b c → b c a)
+defined only: {dn} dup at depth N, {rt} rotate
 ```
 
-**Local Variables (4 ops)**
+**Local Variables**
 ```
 {la} count    - Allocate N local slots
 {lg} index    - Push local[index] to stack
@@ -207,7 +210,7 @@ Example:
 {lt} index    - Copy top to local[index] without popping
 ```
 
-**Arithmetic (8 ops - all Spirix)**
+**Arithmetic (all Spirix)**
 ```
 {ad}          - Add (pop b, a; push a + b)
 {sb}          - Subtract (pop b, a; push a - b)
@@ -215,46 +218,77 @@ Example:
 {dv}          - Divide (pop b, a; push a / b)
 {md}          - Modulo (pop b, a; push a % b)
 {ng}          - Negate (pop a; push -a)
-{mn}          - Min (pop b, a; push min(a,b))
-{mx}          - Max (pop b, a; push max(a,b))
+defined only: {rc} recip, {ab} abs, {sq} sqrt, {pw} pow, {mn} min, {mx} max, {cm} clamp,
+              {fl} floor, {cl} ceil, {rn} round, {fa} frac, {lp} lerp,
+              {sn} sin, {cs} cos, {tn} tan, {is} asin, {ic} acos, {ia} atan, {a2} atan2
 ```
 
-**Drawing (8 ops - viewport relative 0.0-1.0)**
+**Comparison and Bitwise**
 ```
-{cc}          - Clear canvas (pop: colour)
-{fr}          - Fill rect (pop: colour, h%, w%, y%, x%)
-{fc}          - Fill circle (pop: colour, r%, cy%, cx%)
-{dl}          - Draw line (pop: width%, colour, y2%, x2%, y1%, x1%)
-{dt}          - Draw text (pop: size%, y%, x%, string)
-{sc}          - Set colour (pop: colour)
-{sr}          - Stroke rect (pop: width%, colour, h%, w%, y%, x%)
-{sl}          - Stroke circle (pop: width%, colour, r%, cy%, cx%)
+{eq} {ne} {lo} {le} {gt} {ge}  - Pop b, a; push u0 (a == b, a != b, a < b, a ≤ b, a > b, a ≥ b)
+{an} {or} {xr} {nt}            - Bitwise AND, OR, XOR, NOT
 ```
 
-**Control Flow (4 ops)**
+**Scene Graph and Drawing (RU coordinates)**
 ```
-{br} target   - Branch to instruction index
-{bi} target   - Branch if true (pop condition)
-{ht}          - Halt execution
-{np}          - No operation
+{cr}          - Clear canvas (pop: colour)
+{kw}          - Build a moving node, a ron (pop: children ron, rotate in turns, translate c44)
+{kb}          - Build a box, an rob (pop: children ron, fill colour, size c44, centre c44)
+{kc}          - Build a circle, an roe (pop: fill colour, radius, centre c44)
+{rl}          - Render (pop: an ro* object)
+{dt}          - Draw text (pop: colour, text, size, pos c44, font bytes; optional settings tags on top)
+{dl}          - Draw line (pop: colour, end c44, start c44; optional settings tags on top)
+{tb}          - Draw table (pop: colour, size, pos c44, font bytes; settings tags on top)
+{di}          - Draw image (pop: size c44, pos c44, key). An unknown key becomes a pending request for the host
 ```
 
-**Debug (2 ops)**
+**Viewport State and Widgets**
 ```
-{dp}          - Debug print (pop value, print to console)
-{ds}          - Debug stack (print entire stack state)
+{sx} {sy}     - Push scroll offset X, Y (RU)
+{ox} {oy}     - Push pointer X, Y (RU)
+{cw} {ch}     - Push canvas width, height (RU)
+{ar}          - Push aspect ratio (width / height)
+{tm}          - Push the time the host set
+{bt}          - Button (pop: id, colour, label, size c44, pos c44, font; push clicked)
+{ti}          - Text input (pop: id, colour, placeholder, size c44, pos c44, font; push text)
+{ac}          - Action (pop: url, condition; queue the url for the host if the condition is not zero)
+{sc}          - String concat (pop b, a; push a + b)
 ```
+
+**Control Flow**
+```
+{cn}          - Call (pop: hb hash of a registered function)
+{re}          - Return
+{rv}          - Return a value (pop value, return, push it back)
+{jm}          - Jump (pop: hb hash)
+{ji}          - Jump if (pop: hb hash, then u0 condition)
+{gd}          - Guard (pop condition; halt with an error if zero)
+{hl}          - Halt execution
+defined only: {np} no operation
+```
+
+**Debug**
+```
+{db}          - Debug print (pop value, print to console)
+defined only: {ds} debug stack
+```
+
+**Defined only, whole groups:** type conversion (`{ty}`, `{ts}`, `{tu}`, `{tx}`), arrays (`{aw}`, `{al}`, `{ag}`, `{ae}`, `{ap}`, `{ao}`), string length and slice (`{sl}`, `{ss}`), handles (`{hr}`, `{hw}`, `{hc}`, `{hq}`), random numbers (`{rd}`, `{rg}`, `{rr}`), BLAKE3 (`{bh}`).
+
+See [OPCODES.md](OPCODES.md) for the full list.
 
 ### Example Bytecode
 
 **Draw red circle:**
 ```
-{ps}s44◖0.5◗         # Push x (center)
-{ps}s44◖0.3◗         # Push y (center)
-{ps}s44◖0.2◗         # Push radius
-{ps}u5◖0xFF0000FF◗   # Push red colour
-{fc}                 # Fill circle
-{ht}                 # Halt
+{ps}rck              # Push black
+{cr}                 # Clear canvas
+{ps}c44◖0, 0◗        # Push centre
+{ps}s44◖0.5◗         # Push radius
+{ps}rcr              # Push red
+{kc}                 # Build the circle (an roe)
+{rl}                 # Render it
+{hl}                 # Halt
 ```
 
 **Add two numbers:**
@@ -262,38 +296,20 @@ Example:
 {ps}s44◖100.0◗       # Push 100
 {ps}s44◖42.0◗        # Push 42
 {ad}                 # Add (result: 142)
-{dp}                 # Debug print
-{ht}                 # Halt
+{db}                 # Debug print
+{hl}                 # Halt
 ```
 
-**Loop with locals:**
+**Locals:**
 ```
-{la}u3◖2◗            # Allocate 2 locals (counter, sum)
-{ps}s44◖0◗{ls}u3◖0◗  # local[0] = 0 (counter)
-{ps}s44◖0◗{ls}u3◖1◗  # local[1] = 0 (sum)
-
-# Loop start (instruction 0)
-{lg}u3◖0◗            # Push counter
-{ps}s44◖10◗          # Push limit
-{lt}                 # counter < 10?
-{bi}u4◖exit◗         # Branch if false to exit
-
-{lg}u3◖1◗            # Push sum
-{lg}u3◖0◗            # Push counter
-{ad}                 # sum += counter
-{ls}u3◖1◗            # Store sum
-
-{lg}u3◖0◗            # Push counter
-{ps}s44◖1◗           # Push 1
-{ad}                 # counter + 1
-{ls}u3◖0◗            # Store counter
-
-{br}u4◖0◗            # Loop back
-
-# Exit
-{lg}u3◖1◗            # Push final sum
-{dp}                 # Print it
-{ht}                 # Halt
+{la}u3◖2◗            # Allocate 2 locals (a, sum)
+{ps}s44◖100◗{ls}u3◖0◗  # local[0] = 100
+{lg}u3◖0◗            # Push a
+{ps}s44◖42◗          # Push 42
+{ad}                 # a + 42
+{lt}u3◖1◗            # local[1] = 142, the value stays on the stack
+{db}                 # Print it
+{hl}                 # Halt
 ```
 
 ## RU Graphics (Relative Units)
@@ -329,11 +345,10 @@ span = 2×800×600 / (800+600) = 686 pixels
 span = 2×1920×1080 / (1920+1080) = 1382 pixels
 
 // Drawing a circle at center with radius 0.5 RU:
-{ps}s44{0}     // x = 0
-{ps}s44{0}     // y = 0
+{ps}c44{0, 0}  // centre = (0, 0)
 {ps}s44{0.5}   // radius = 0.5 RU
-{ps}u5{0xFF0000FF}  // colour = blue ARGB
-{fc}           // fill_circle
+{ps}rcb        // colour = blue
+{kc}{rl}       // build the circle, render it
 ```
 
 **Benefits:**
@@ -343,13 +358,14 @@ span = 2×1920×1080 / (1920+1080) = 1382 pixels
 - **Same bytecode, any resolution** - Phone to 4K to projector
 
 **Color Format:**
-- **ARGB:** 0xAARRGGBB (Alpha, Red, Green, Blue)
-- Canvas uses Spirix F4E4 RGBA internally (0.0-1.0 per channel)
-- Drawing opcodes accept u32 ARGB or push 4× s44 RGBA components
+- Colours on the stack are VSF colour types: the named `rc*` constants (`rck`, `rcw`, `rcr`, `rcb`, ...) and the types that carry alpha (`ra`, `rt`, `rh`, `rw`)
+- The canvas is fluor's α + darkness buffer, composited front to back; `Canvas::to_rgba_bytes` turns it into visible RGBA for the host
 
 ## Capability System
 
 ### Handle-Based I/O
+
+**Design, not built yet.** The handle opcodes (`{hr}`, `{hw}`, `{hc}`, `{hq}`) are defined, the VM does not execute them, and capsules carry no capability section today.
 
 All external resources accessed via **handles** (opaque u64 IDs):
 
@@ -362,8 +378,8 @@ All external resources accessed via **handles** (opaque u64 IDs):
 ]
 
 // Runtime checks:
-{rh}u4◖canvas_handle◗   // read_handle - checks canvas_draw capability
-{wh}u4◖file_handle◗     // write_handle - DENIED (file_write not granted)
+{hr}u4◖canvas_handle◗   // handle_read - checks canvas_draw capability
+{hw}u4◖file_handle◗     // handle_write - DENIED (file_write not granted)
 ```
 
 **Handle types:**
@@ -404,9 +420,10 @@ Toka has **no linear memory model**. Only handles.
 **Features:**
 - VSF bytecode parsing
 - Spirix S44 arithmetic (CPU, no GPU)
-- Canvas 2D rendering (software)
+- Software rendering thru fluor into an RGBA buffer the page puts on a canvas
 - Stack VM execution
-- Capability stubs
+- Capsule load and verify, handle resolution
+- Mouse and key events, scroll, zoom, fetch of the images a capsule asks for
 
 **Build:**
 ```bash
@@ -415,20 +432,18 @@ wasm-pack build --target web --out-dir www/pkg
 
 **Usage:**
 ```javascript
-import init, { TokaVM } from './pkg/toka.js';
+import init, { TokaVM, load_capsule } from './pkg/toka.js';
 
 await init();
 const canvas = document.getElementById('canvas');
-const bytecode = new Uint8Array([/* VSF capsule */]);
-const vm = new TokaVM(canvas, bytecode);
+const capsule = new Uint8Array([/* VSF capsule */]);
+const bytecode = load_capsule(capsule);  // verifies, returns the bytecode
+const vm = new TokaVM(bytecode, canvas.width, canvas.height);
 
-// Run 1000 instructions per frame
-function animate() {
-    if (vm.run(1000)) {
-        requestAnimationFrame(animate);
-    }
-}
-animate();
+// Run to completion, 256 instructions at a time, then show the pixels
+while (vm.run(256)) {}
+const rgba = new Uint8ClampedArray(vm.get_canvas_rgba());
+canvas.getContext('2d').putImageData(new ImageData(rgba, vm.width(), vm.height()), 0, 0);
 ```
 
 ### v0.x+ - Nautilus (Native)
@@ -457,19 +472,26 @@ animate();
 ```
 toka/
 ├── src/
-│   ├── lib.rs          # Public API
+│   ├── lib.rs          # Public API, WASM bindings (TokaVM)
 │   ├── builder.rs      # Rust DSL for bytecode generation
-│   ├── value.rs        # Value type system
 │   ├── opcode.rs       # Opcode definitions
-│   ├── vm.rs           # VM executor
-│   ├── canvas.rs       # Canvas backend (AARRGGBB format)
-│   ├── bytecode.rs     # VSF bytecode parser (future)
-│   └── capability.rs   # Capability system (future)
+│   ├── capsule.rs      # Capsule build, load, verify
+│   ├── vm.rs           # VM executor (`runtime` feature)
+│   ├── renderer.rs     # VSF ro* objects to the canvas (`runtime` feature)
+│   ├── drawing/        # Canvas over fluor, RU coordinates (`runtime` feature)
+│   ├── value.rs        # Value type (not compiled; the stack holds VSF values)
+│   └── bytecode.rs     # Instruction parser (not compiled; the VM parses as it steps)
 ├── examples/
-│   └── builder_demo.rs # Builder API examples
+│   ├── box.rs          # Scene graph: a circle and a box in a moving node
+│   ├── fgtw.rs         # The fgtw portal capsule
+│   ├── table_test.rs   # Tables
+│   ├── text_align.rs   # Text alignment
+│   └── text_test.rs    # Text
+├── www/                # The browser portal (index.html, app.js)
 ├── Cargo.toml
 ├── OPCODES.md          # Full opcode reference
 ├── BUILDER.md          # Rust builder API documentation
+├── DEVELOPMENT.md      # Build scripts and workflow
 ├── SUMMARY.md          # v0.0.0 implementation summary
 └── README.md           # This file
 ```
@@ -478,13 +500,17 @@ toka/
 
 ```toml
 [dependencies]
-vsf = { path = "../vsf" }          # VSF serialization
-spirix = { path = "../spirix" }    # Spirix arithmetic
-
-[target.'cfg(target_arch = "wasm32")'.dependencies]
-wasm-bindgen = "0.2"
-web-sys = { version = "0.3", features = ["CanvasRenderingContext2d", "HtmlCanvasElement"] }
+toka = "0.0.2"
 ```
+
+Toka builds on [vsf](https://github.com/nickspiker/vsf) (serialization), [spirix](https://github.com/nickspiker/spirix) (arithmetic) and, under the `runtime` feature, [fluor](https://github.com/nickspiker/fluor) (drawing and text) and fontdue-spirix (fonts). A checkout builds against sibling checkouts of them (`../vsf`, `../spirix`, `../fluor`, `../fontdue-spirix`).
+
+**Features:**
+- `runtime` (default) - the VM, the renderer and the canvas. Without it the crate is the builder, the opcodes and the capsule format alone:
+  ```toml
+  toka = { version = "0.0.2", default-features = false }
+  ```
+- `console_error_panic_hook` (default) - panic messages in the browser console on WASM
 
 ### Build Commands
 
@@ -499,10 +525,11 @@ wasm-pack build --target web --out-dir www/pkg
 # Test
 cargo test
 
-# Serve WASM locally
-python3 -m http.server 8000
-# Open http://localhost:8000/www/
+# Build the box capsule and serve the portal on http://localhost:8000
+./build.sh
 ```
+
+See [DEVELOPMENT.md](DEVELOPMENT.md) for the scripts.
 
 ### Testing Strategy
 
@@ -534,27 +561,23 @@ use toka::vm::VM;
 
 // Compute 2 + 3 = 5
 let bytecode = Program::new()
-    .po()   // push_one → [1]
-    .dp()   // dup → [1, 1]
-    .ad()   // add → [2]
-    .po()   // push_one → [2, 1]
-    .po()   // push_one → [2, 1, 1]
-    .ad()   // add → [2, 2]
-    .po()   // push_one → [2, 2, 1]
-    .ad()   // add → [2, 3]
-    .ad()   // add → [5]
-    .hl()   // halt
+    .ps_s44(2)  // push 2 → [2]
+    .ps_s44(3)  // push 3 → [2, 3]
+    .ad()       // add → [5]
+    .hl()       // halt
     .build();
 
-let mut vm = VM::new(bytecode);
+// The canvas size is the pixel buffer's; RU maps coordinates to it
+let mut vm = VM::with_canvas(bytecode, 800, 600);
 vm.run().unwrap();
+// vm.peek() is the s44 5
 ```
 
 **Method names use two-letter mnemonics matching opcodes:**
-- `.po()` = push_one
+- `.ps()` = push (`.ps_s44()`, `.ps_c44()`, `.ps_u32()`, `.ps_str()`, `.ps_bytes()` encode the value for you)
 - `.ad()` = add
-- `.fr()` = fill_rect
-- `.cb()` = rgb colour
+- `.cr()` = clear canvas
+- `.rl()` = render
 - `.hl()` = halt
 
 **Benefits:**
@@ -566,27 +589,37 @@ vm.run().unwrap();
 
 See [BUILDER.md](BUILDER.md) for complete API documentation.
 
-### Example: Drawing (Future)
+### Example: Drawing
 
 ```rust
-// Once VSF decoder is implemented in VM:
-Program::new()
-    .po().pz().pz().cb()     // red colour (1.0, 0.0, 0.0)
-    .ps_s44(0.25)            // x = 25%
-    .ps_s44(0.25)            // y = 25%
-    .ps_s44(0.5)             // width = 50%
-    .ps_s44(0.5)             // height = 50%
-    .fr()                    // fill_rect
-    .hl()                    // halt
-    .build()
+use spirix::{CircleF4E4, ScalarF4E4};
+use toka::builder::{filled_circle, Program};
+use toka::capsule::CapsuleBuilder;
+use vsf::types::VsfType;
+
+// A red circle at the centre, radius 0.5 RU: a VSF roe
+let circle = filled_circle(CircleF4E4::from((0, 0)), ScalarF4E4::from(0.5), VsfType::rcr);
+
+let bytecode = Program::new()
+    .ps(&VsfType::rck.flatten())  // black
+    .cr()                         // clear canvas
+    .ps(&circle.flatten())        // the circle
+    .rl()                         // render it
+    .hl()                         // halt
+    .build();
+
+// Wrap it as a capsule: a complete VSF file
+let capsule = CapsuleBuilder::new(bytecode).build()?;
 ```
 
 ### Run Examples
 
 ```bash
-cargo run --example builder_demo
+cargo run --example box
 cargo test --lib builder
 ```
+
+The examples write their capsules under `www/capsules/` and read a font from the path at the top of each file.
 
 ## Comparison with Other VMs
 
@@ -595,7 +628,7 @@ cargo test --lib builder
 | Arithmetic | IEEE-754 f32/f64 | IEEE-754 float/double | Spirix S44 (deterministic) |
 | Memory Model | Linear memory | Garbage collected heap | Handle-only (no pointers) |
 | Security | Sandboxed | Security manager | Capability-based |
-| Verification | SHA-256 (optional) | JAR signing (optional) | BLAKE3 + ed25519 (mandatory) |
+| Verification | SHA-256 (optional) | JAR signing (optional) | BLAKE3 always, ed25519 when signed |
 | Determinism | Platform-dependent NaNs | GC timing varies | Fully deterministic |
 | Graphics | WebGL/Canvas via JS | Java2D/JavaFX | Native viewport coords |
 | Size overhead | Moderate | Large (JVM runtime) | Minimal (VM + bytecode) |
@@ -644,7 +677,7 @@ cargo test --lib builder
 
 **Rust Builder DSL:**
 - ✅ Complete builder API with 50+ opcodes
-- ✅ Chainable methods (`.po()`, `.ad()`, `.fr()`, etc.)
+- ✅ Chainable methods (`.ps()`, `.ad()`, `.cr()`, etc.)
 - ✅ VSF encoding for S44, u32, strings
 - ✅ Type-safe bytecode generation
 - ✅ Full API documentation ([BUILDER.md](BUILDER.md))
@@ -653,21 +686,20 @@ cargo test --lib builder
 - ✅ Stack-based execution engine
 - ✅ Spirix S44 arithmetic (ScalarF4E4)
 - ✅ Basic opcodes (stack, arithmetic, comparison, logic)
-- ✅ Colour utilities (rgb, rgba)
-- ✅ Canvas rendering (AARRGGBB format)
+- ✅ Canvas rendering
 
 **Testing:**
-- ✅ 19 unit tests passing
+- ✅ Unit tests (`cargo test`)
 - ✅ VM integration tests
-- ✅ Builder examples (builder_demo.rs)
+- ✅ Builder examples (`examples/`)
 
 ### v0.0.1 - VSF Integration
 
 **VM Enhancements:**
-- [ ] VSF value decoder for `push` opcode
-- [ ] Full drawing operations (fill_rect, fill_circle, etc.)
+- [x] VSF value decoder for `push` opcode
+- [x] Drawing operations (boxes, circles and ellipses as VSF `ro*` objects)
 - [ ] Jump/branch helpers with labels
-- [ ] Control flow (jm, ji, jz opcodes)
+- [x] Control flow (jm, ji opcodes, by hash)
 
 **Builder Improvements:**
 - [ ] Label system for readable jump targets
@@ -677,7 +709,7 @@ cargo test --lib builder
 **Testing:**
 - [ ] Drawing tests with canvas verification
 - [ ] Control flow integration tests
-- [ ] Example programs (shapes, animations)
+- [x] Example programs (shapes, text, tables)
 
 ### v0.1 - Expanded Instruction Set
 
@@ -688,23 +720,23 @@ cargo test --lib builder
 - [ ] Clamping and range operations
 
 **Drawing:**
-- [ ] Text rendering (draw_text)
+- [x] Text rendering (draw_text)
 - [ ] Stroke operations (stroke_rect, stroke_circle)
-- [ ] Line drawing
+- [x] Line drawing
 - [ ] Advanced colour operations (interpolation)
 
 **Control Flow:**
-- [ ] Function calls (call/return)
-- [ ] Local variables (allocate, load, store)
+- [x] Function calls (call/return)
+- [x] Local variables (allocate, load, store)
 - [ ] Conditional execution
 
 ### v0.2 - Security & Verification
 
 **Cryptography:**
-- [ ] BLAKE3 hash verification
-- [ ] ed25519 signature checking
-- [ ] VSF capsule format
-- [ ] Signed bytecode validation
+- [x] BLAKE3 hash verification
+- [x] ed25519 signature checking
+- [x] VSF capsule format
+- [x] Signed bytecode validation
 
 **Capability System:**
 - [ ] Capability declaration/enforcement
@@ -776,16 +808,16 @@ cargo test --lib builder
 
 **Browser Integration:**
 - [ ] wasm-pack build support
-- [ ] JavaScript bindings
+- [x] JavaScript bindings
 - [ ] Canvas 2D API integration
 - [ ] HTML5 Canvas rendering
 - [ ] Browser performance optimization
 
 **WASM Features:**
-- [ ] Spirix arithmetic in WASM
-- [ ] VSF bytecode loading
+- [x] Spirix arithmetic in WASM
+- [x] VSF bytecode loading
 - [ ] Frame-rate animation support
-- [ ] Input event handling
+- [x] Input event handling
 
 ### v0.x+ - Nautilus Integration
 
@@ -835,8 +867,6 @@ Nick Spiker <nick@verichrome.cc>
 
 ---
 
-**Status:** v0.0.0 foundation complete. Builder API stable. VM in active development.
-
-**Current Focus:** Implementing VSF decoder for `push` opcode to enable drawing operations.
+**Status:** v0.0.2. The VM, the scene graph renderer, text, tables, widgets and the WASM portal work; the capability system is design.
 
 **Contribute:** Issues and PRs welcome at https://github.com/nickspiker/toka

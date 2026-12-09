@@ -2,170 +2,185 @@
 
 **Primary numeric type:** S44 (Spirix Scalar<i16, i16> - 32-bit, 16-bit fraction + 16-bit exponent)
 
+Every opcode is a VSF `{ab}` block of two lowercase letters; the source of truth is `src/opcode.rs`. Lines marked * are defined and parsed, and the VM answers them with "Opcode not yet implemented".
+
 ## Stack Manipulation
 ```
-push <value>     - Push VSF-encoded constant to stack
-push_zero        - Push 0.0 (optimized)
-push_one         - Push 1.0 (optimized)
-pop              - Discard top of stack
-dup              - Duplicate top value
-dup_n <depth>    - Duplicate value at depth N
-swap             - Swap top two values
-rotate           - Rotate top three (a b c → b c a)
+ps  push <value>     - Push VSF-encoded constant to stack
+pp  pop              - Discard top of stack
+dp  dup              - Duplicate top value
+dn  dup_n <depth>    - Duplicate value at depth N *
+sw  swap             - Swap top two values
+rt  rotate           - Rotate top three (a b c → b c a) *
 ```
 
 ## Local Variables
 ```
-local_alloc <n>  - Allocate N local variable slots
-local_get <id>   - Push local[id] to stack
-local_set <id>   - Pop stack to local[id]
-local_tee <id>   - Copy top to local[id] without popping
+la  local_alloc <n>  - Allocate N local variable slots
+lg  local_get <id>   - Push local[id] to stack
+ls  local_set <id>   - Pop stack to local[id]
+lt  local_tee <id>   - Copy top to local[id] without popping
 ```
 
 ## Arithmetic (Spirix S44)
 ```
-add              - Pop b, a; push a + b
-sub              - Pop b, a; push a - b
-mul              - Pop b, a; push a * b
-div              - Pop b, a; push a / b
-recip            - Pop a; push 1/a (faster than div)
-mod              - Pop b, a; push a % b
-neg              - Pop a; push -a
-abs              - Pop a; push |a|
-sqrt             - Pop a; push √a
-pow              - Pop exp, base; push base^exp
-min              - Pop b, a; push min(a, b)
-max              - Pop b, a; push max(a, b)
-clamp            - Pop max, min, value; push clamped value
-floor            - Pop a; push ⌊a⌋
-ceil             - Pop a; push ⌈a⌉
-round            - Pop a; push round(a)
-frac             - Pop a; push fractional part
-lerp             - Pop t, b, a; push a + t*(b-a)
+ad  add              - Pop b, a; push a + b
+sb  sub              - Pop b, a; push a - b
+ml  mul              - Pop b, a; push a * b
+dv  div              - Pop b, a; push a / b
+rc  recip            - Pop a; push 1/a (faster than div) *
+md  mod              - Pop b, a; push a % b
+ng  neg              - Pop a; push -a
+ab  abs              - Pop a; push |a| *
+sq  sqrt             - Pop a; push √a *
+pw  pow              - Pop exp, base; push base^exp *
+mn  min              - Pop b, a; push min(a, b) *
+mx  max              - Pop b, a; push max(a, b) *
+cm  clamp            - Pop max, min, value; push clamped value *
+fl  floor            - Pop a; push ⌊a⌋ *
+cl  ceil             - Pop a; push ⌈a⌉ *
+rn  round            - Pop a; push round(a) *
+fa  frac             - Pop a; push fractional part *
+lp  lerp             - Pop t, b, a; push a + t*(b-a) *
 ```
 
 ## Trigonometry
 ```
-sin              - Pop a; push sin(a)
-cos              - Pop a; push cos(a)
-tan              - Pop a; push tan(a)
-asin             - Pop a; push arcsin(a)
-acos             - Pop a; push arccos(a)
-atan             - Pop a; push arctan(a)
-atan2            - Pop y, x; push atan2(y, x)
+sn  sin              - Pop a; push sin(a) *
+cs  cos              - Pop a; push cos(a) *
+tn  tan              - Pop a; push tan(a) *
+is  asin             - Pop a; push arcsin(a) *
+ic  acos             - Pop a; push arccos(a) *
+ia  atan             - Pop a; push arctan(a) *
+a2  atan2            - Pop y, x; push atan2(y, x) *
 ```
 
-## Comparison (returns 1.0 or 0.0 as S44)
+## Comparison (pushes a u0)
 ```
-eq               - Pop b, a; push 1.0 if a == b else 0.0
-ne               - Pop b, a; push 1.0 if a != b else 0.0
-lt               - Pop b, a; push 1.0 if a < b else 0.0
-le               - Pop b, a; push 1.0 if a ≤ b else 0.0
-gt               - Pop b, a; push 1.0 if a > b else 0.0
-ge               - Pop b, a; push 1.0 if a ≥ b else 0.0
+eq  eq               - Pop b, a; push a == b
+ne  ne               - Pop b, a; push a != b
+lo  lt               - Pop b, a; push a < b
+le  le               - Pop b, a; push a ≤ b
+gt  gt               - Pop b, a; push a > b
+ge  ge               - Pop b, a; push a ≥ b
 ```
 
-## Logic (0.0 = false, non-zero = true)
+## Bitwise
 ```
-and              - Pop b, a; push 1.0 if both non-zero else 0.0
-or               - Pop b, a; push 1.0 if either non-zero else 0.0
-not              - Pop a; push 1.0 if zero else 0.0
+an  and              - Pop b, a; push a & b
+or  or               - Pop b, a; push a | b
+xr  xor              - Pop b, a; push a ^ b
+nt  not              - Pop a; push ~a
 ```
 
 ## Type System (VSF types on stack)
 ```
-typeof           - Pop value; push type identifier as string (d-type)
-to_s44           - Pop value; convert to s44, push result
-to_u32           - Pop value; convert to u5 (u32), push result
-to_string        - Pop value; convert to x (UTF-8 string), push result
+ty  typeof           - Pop value; push type identifier as string (d-type) *
+ts  to_s44           - Pop value; convert to s44, push result *
+tu  to_u32           - Pop value; convert to u5 (u32), push result *
+tx  to_string        - Pop value; convert to x (UTF-8 string), push result *
 ```
 
 ## Arrays
 ```
-array_new        - Pop count; create array with count elements from stack
-array_len        - Pop array; push length (S44)
-array_get        - Pop index, array; push element
-array_set        - Pop value, index, array; modify in place
-array_push       - Pop value, array; append element
-array_pop        - Pop array; push & remove last element
+aw  array_new        - Pop count; create array with count elements from stack *
+al  array_len        - Pop array; push length (S44) *
+ag  array_get        - Pop index, array; push element *
+ae  array_set        - Pop value, index, array; modify in place *
+ap  array_push       - Pop value, array; append element *
+ao  array_pop        - Pop array; push & remove last element *
 ```
 
-## Strings (UTF-8)
+## Strings
 ```
-string_concat    - Pop b, a; push a + b
-string_len       - Pop string; push byte length (S44)
-string_slice     - Pop end, start, string; push substring
+sc  string_concat    - Pop b, a; push a + b
+sl  string_len       - Pop string; push byte length (S44) *
+ss  string_slice     - Pop end, start, string; push substring *
 ```
 
 ## Handles (capability-bounded references)
 ```
-handle_read      - Pop handle; push referenced value
-handle_write     - Pop value, handle; write to handle (if writable)
-handle_call      - Pop args..., handle; invoke capability function
-handle_query     - Pop handle; push metadata struct
+hr  handle_read      - Pop handle; push referenced value *
+hw  handle_write     - Pop value, handle; write to handle (if writable) *
+hc  handle_call      - Pop args..., handle; invoke capability function *
+hq  handle_query     - Pop handle; push metadata struct *
 ```
 
-## Drawing (viewport-relative 0.0-1.0 as S44)
+## Scene Graph Construction (RU coordinates)
 ```
-clear            - Pop r, g, b, a (S44); clear canvas to colour
-fill_rect        - Pop r, g, b, a (S44), h, w, y, x; fill rectangle
-stroke_rect      - Pop r, g, b, a (S44), stroke_w, h, w, y, x; stroke outline
-fill_circle      - Pop r, g, b, a (S44), r, cy, cx; fill circle
-stroke_circle    - Pop r, g, b, a (S44), stroke_w, r, cy, cx; stroke outline
-draw_line        - Pop r, g, b, a (S44), stroke_w, y2, x2, y1, x1; draw line
-draw_text        - Pop r, g, b, a (S44), size, y, x, string; render text
-set_font         - Pop font_handle; set current font
-
-Note: Colour constants (rck, rcr, rcb, etc.) are expanded to 4 S44 RGBA components by the push opcode.
+kb  build_rob        - Pop children (ron), fill (colour), size (c44), pos (c44, centre); push a box
+kc  build_roc        - Pop fill (colour), radius (s44), center (c44); push a circle (an roe)
+kw  build_row        - Pop children (ron), rotate (s44, turns), translate (c44); push a node (ron)
+kt  build_transform  - Answers "use build_row instead"
 ```
 
-## Color Utilities
+## Drawing (RU coordinates)
 ```
-rgba             - Pop a, b, g, r (S44 0.0-1.0); push u32 RGBA
-rgb              - Pop b, g, r (S44 0.0-1.0); push u32 RGBA (alpha=1.0)
-colour_lerp      - Pop t, colour_b, colour_a; push interpolated u32 RGBA
-hsla             - Pop a, l, s, h; push u32 RGBA
+cr  clear_canvas     - Pop colour; clear canvas
+rl  render_loom      - Pop an ro* object; render to canvas
+dt  draw_text        - Pop colour, text, size (s44), pos (c44), font bytes [settings tags on top]
+dl  draw_line        - Pop colour, end (c44), start (c44) [settings tags on top]
+tb  draw_table       - Pop colour, size (s44), pos (c44), font bytes [settings tags on top]
+di  draw_image       - Pop size (c44), pos (c44), key (string); blit the resource, or ask the host for it
+
+Note: Colours are VSF colour types (rck, rcr, rcb, ..., ra, rt, rh, rw).
 ```
 
 ## Control Flow
 ```
-call <offset>    - Call function at bytecode offset
-call_indirect    - Pop function_handle; call it
-return           - Return from function (no value)
-return_value     - Pop value; return it from function
-jump <offset>    - Unconditional jump to offset
-jump_if <offset> - Pop condition; jump if non-zero
-jump_zero <off>  - Pop condition; jump if zero
+cn  call             - Pop hb hash; call the function registered under it
+re  return           - Return from function (no value)
+rv  return_value     - Pop value; return it from function
+jm  jump             - Pop hb hash; jump to it
+ji  jump_if          - Pop hb hash, then u0 condition; jump if true
 ```
 
 ## Random Numbers
 ```
-random           - Push random S44 in [-1.0, 1.0]
-random_gauss     - Push random S44 (Gaussian distribution)
-random_range     - Pop max, min; push random S44 in [min, max]
+rd  random           - Push random S44 in [-1.0, 1.0] *
+rg  random_gauss     - Push random S44 (Gaussian distribution) *
+rr  random_range     - Pop max, min; push random S44 in [min, max] *
 ```
 
 ## Cryptography (capability-bounded)
 ```
-blake3           - Pop data; push 32-byte BLAKE3 hash
+bh  blake3           - Pop data; push 32-byte BLAKE3 hash *
 ```
 
 ## Time
 ```
-timestamp        - Push current Unix timestamp (S44 seconds)
+tm  timestamp        - Push the time the host set (S44)
+```
+
+## Viewport State
+```
+sx  scroll_x         - Push scroll offset X (in RU)
+sy  scroll_y         - Push scroll offset Y (in RU)
+ox  mouse_x          - Push mouse/pointer X position (in RU)
+oy  mouse_y          - Push mouse/pointer Y position (in RU)
+cw  canvas_w         - Push canvas width (in RU)
+ch  canvas_h         - Push canvas height (in RU)
+ar  aspect_ratio     - Push aspect ratio (width / height)
+```
+
+## Interactive Widgets
+```
+bt  button           - Pop id (u), colour, label, size (c44), pos (c44), font; push clicked
+ti  text_input       - Pop id (u), colour, placeholder, size (c44), pos (c44), font; push text
+ac  action           - Pop url (string), condition; if the condition is not zero, queue the url for the host
 ```
 
 ## Error Handling
 ```
-assert           - Pop condition; halt if zero
-halt             - Stop execution immediately
+gd  guard            - Pop condition; halt if zero
+hl  halt             - Stop execution immediately
 ```
 
-## Debug (only available with debug capability)
+## Debug
 ```
-debug_print      - Pop value; print to debug console
-debug_stack      - Print entire stack state
-nop              - No operation
+db  debug_print      - Pop value; print to debug console
+ds  debug_stack      - Print entire stack state *
+np  nop              - No operation *
 ```
 
 ## Future Extensions (not v0)

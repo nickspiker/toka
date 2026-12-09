@@ -2,64 +2,71 @@
 //!
 //! Capability-bounded stack VM for secure distributed computing.
 //!
-//! **Status:** v0 - Early Development (Design Phase)
+//! **Status:** v0 - Early Development
 //!
 //! ## Overview
 //!
-//! Toka is a stack-based virtual machine designed for executing signed,
-//! capability-bounded bytecode in distributed systems. It provides:
+//! Toka is a stack-based virtual machine designed for executing signed, capability-bounded bytecode in distributed systems. It provides:
 //!
 //! - **Spirix-Native Arithmetic** - Two's complement floating point (no IEEE-754)
-//! - **Capability-Based Security** - Fine-grained permission system
+//! - **Capability-Based Security** - Fine-grained permission system (design, not built yet)
 //! - **Cryptographic Verification** - BLAKE3 hashes, ed25519 signatures
 //! - **Deterministic Execution** - Same bytecode, same results, everywhere
 //! - **VSF Bytecode** - Compact, self-describing binary format
 //! - **Handle-Only Memory** - No pointers, no buffer overflows
-//! - **Viewport Graphics** - Resolution-independent rendering (0-1 coords)
+//! - **RU Graphics** - Resolution-independent Relative Units, center origin
 //!
 //! ## Current Status
 //!
-//! This is an early release to claim the crate name. The architecture is fully documented but implementation is in progress.
-//!
 //! **What works:**
-//! - Architecture documentation (see README.md)
-//! - Instruction set specification (see OPCODES.md)
-//! - Design documents (see SCAFFOLD.md)
+//! - [`builder::Program`]: a chainable builder, one method per opcode
+//! - [`capsule`]: a capsule is a complete VSF file holding the bytecode; build, load, verify (ed25519 signature when signed, BLAKE3 `hb` when not)
+//! - [`vm::VM`]: stack, locals, arithmetic, comparison, bitwise logic, calls and jumps by BLAKE3 hash
+//! - [`renderer`] and [`drawing`]: VSF `ro*` objects (`ron`, `rob`, `roe`), text, lines, tables, images, buttons and text inputs, drawn thru fluor front to back
+//! - `wasm::TokaVM` on `wasm32`: the browser bindings
 //!
 //! **What doesn't work yet:**
-//! - Everything else (VM, bytecode parser, canvas backend)
+//! - The capability system ([`capability`] is empty; the handle opcodes are defined and not executed)
+//! - The opcodes the VM answers with "Opcode not yet implemented": see the README's instruction set for the list
 //!
-//! See the [GitHub repository](https://github.com/nickspiker/toka) for:
-//! - Full documentation
-//! - Roadmap and milestones
-//! - Architecture design
-//! - Contributing guidelines
+//! ## Features
 //!
-//! ## Example (Future API)
+//! - `runtime` (default): [`vm`], [`renderer`], [`drawing`] and the WASM bindings, with fluor and fontdue-spirix. Without it the crate is [`builder`], [`opcode`] and [`capsule`] alone.
+//! - `console_error_panic_hook` (default): panic messages in the browser console on WASM.
+//!
+//! ## Example
 //!
 //! ```rust,ignore
-//! use toka::VM;
+//! use toka::builder::Program;
+//! use toka::capsule::{Capsule, CapsuleBuilder};
+//! use toka::vm::VM;
 //!
-//! // Load a signed capsule
-//! let bytecode = include_bytes!("app.vsf");
-//! let mut vm = VM::new(bytecode)?;
+//! // 2 + 3
+//! let bytecode = Program::new().ps_s44(2).ps_s44(3).ad().hl().build();
 //!
-//! // Execute with capability bounds
-//! vm.grant_capability("canvas_draw")?;
+//! // Wrap it as a capsule, load it back, verify it
+//! let bytes = CapsuleBuilder::new(bytecode).build()?;
+//! let capsule = Capsule::load(&bytes)?;
+//! capsule.verify()?;
+//!
+//! // Run it; the canvas size is the pixel buffer's
+//! let mut vm = VM::with_canvas(capsule.bytecode().to_vec(), 800, 600);
 //! vm.run()?;
 //! ```
 //!
 //! ## Architecture
 //!
 //! Toka uses a stack-based execution model with:
-//! - **Value Stack** - All operands pushed/popped from stack
+//! - **Value Stack** - All operands pushed/popped from stack, held as VSF values
 //! - **Local Variables** - Function-local storage slots
-//! - **Handles** - Capability-checked references to resources
+//! - **Handles** - Capability-checked references to resources (design, not built yet)
 //! - **No Linear Memory** - Eliminates buffer overflows
 //!
-//! All arithmetic uses Spirix (two's complement floating point) instead of IEEE-754, providing fast and deterministic results across all platforms.
+//! Scalar arithmetic uses Spirix (two's complement floating point) instead of IEEE-754, providing fast and deterministic results across all platforms.
 //!
-//! Drawing operations use viewport-relative coordinates (0.0-1.0) for resolution-independent rendering.
+//! Drawing operations use RU coordinates (origin at the canvas center, scaled by the canvas span) for resolution-independent rendering.
+//!
+//! See the [GitHub repository](https://github.com/nickspiker/toka) for the README, the opcode reference (OPCODES.md) and the builder reference (BUILDER.md).
 //!
 //! ## License
 //!

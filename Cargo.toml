@@ -7,7 +7,7 @@ description = "Capability-bounded stack VM for secure distributed computing"
 repository = "https://github.com/nickspiker/toka"
 license = "MIT OR Apache-2.0"
 keywords = ["vm", "capability", "spirix", "vsf", "bytecode"]
-categories = ["no-std", "wasm", "cryptography"]
+categories = ["wasm", "cryptography"]
 
 [lib]
 crate-type = ["cdylib", "rlib"]
