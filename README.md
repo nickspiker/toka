@@ -499,7 +499,7 @@ toka/
 
 ```toml
 [dependencies]
-toka = "0.0.2"
+toka = "0.0.3"
 ```
 
 Toka builds on [vsf](https://github.com/nickspiker/vsf) (serialization), [spirix](https://github.com/nickspiker/spirix) (arithmetic), [ihi](https://github.com/nickspiker/ihi) (handles) and, under the `runtime` feature, [fluor](https://github.com/nickspiker/fluor) (drawing and text) and fontdue-spirix (fonts). A checkout builds against sibling checkouts of them (`../vsf`, `../spirix`, `../ihi`, `../fluor`, `../fontdue-spirix`).
@@ -507,7 +507,7 @@ Toka builds on [vsf](https://github.com/nickspiker/vsf) (serialization), [spirix
 **Features:**
 - `runtime` (default) - the VM, the renderer and the canvas. Without it the crate is the builder, the opcodes and the capsule format alone:
   ```toml
-  toka = { version = "0.0.2", default-features = false }
+  toka = { version = "0.0.3", default-features = false }
   ```
 - `console_error_panic_hook` (default) - panic messages in the browser console on WASM
 

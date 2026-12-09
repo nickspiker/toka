@@ -1,6 +1,6 @@
 [package]
 name = "toka"
-version = "0.0.2"
+version = "0.0.3"
 edition = "2021"
 authors = ["Nick Spiker <fractaldecoder@proton.me>"]
 description = "Capability-bounded stack VM for secure distributed computing"
